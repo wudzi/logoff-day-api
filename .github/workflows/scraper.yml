@@ -5,11 +5,17 @@ on:
     branches: [main]
     paths:
       - 'src/LogoffDay.Scraper/**'
+      - 'src/LogoffDay.Api/SnapshotContract.cs'
+      - 'tests/LogoffDay.Scraper.Tests/**'
+      - 'samples/**'
       - '.github/workflows/scraper.yml'
   pull_request:
     branches: [main]
     paths:
       - 'src/LogoffDay.Scraper/**'
+      - 'src/LogoffDay.Api/SnapshotContract.cs'
+      - 'tests/LogoffDay.Scraper.Tests/**'
+      - 'samples/**'
       - '.github/workflows/scraper.yml'
   workflow_dispatch:
 
@@ -25,7 +31,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - run: dotnet build src/LogoffDay.Scraper --configuration Release
+      - run: dotnet test tests/LogoffDay.Scraper.Tests --configuration Release
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -40,6 +46,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - run: dotnet test tests/LogoffDay.Scraper.Tests --configuration Release
       - name: Publish Functions package
         run: dotnet publish src/LogoffDay.Scraper --configuration Release --output artifacts/scraper
       - name: Sign in to Azure

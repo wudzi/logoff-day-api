@@ -43,10 +43,26 @@ dotnet publish src/LogoffDay.Api --configuration Release --output artifacts/api
 
 The tests use in-memory blobs and exercise the endpoint with the committed sample. A local live Functions host requires Azure Functions Core Tools and an identity with access to the configured container.
 
-## Scraper infrastructure
+## Official-source updater
 
-The scraper has its own .NET 10 Flex Consumption Function App, **logoffday-scraper**, in Central US. Its Azure Functions runtime uses the dedicated **logoffdayscraperruntime** storage account. The deployment currently contains only the Functions host. It has no scheduled or HTTP functions.
+The scraper has its own .NET 10 Flex Consumption Function App, **logoffday-scraper**, in Central US. Its Azure Functions runtime uses the dedicated **logoffdayscraperruntime** storage account. It runs daily at 13:15 UTC using the `StagePlanningData` timer. It has no public HTTP endpoint.
 
 The scraper's system-assigned identity can read approved snapshots in **logoffdaydata / planning-data** and write drafts to the private **logoffdaydata / planning-candidates** container. Publishing is a separate step. The scraper cannot overwrite the approved snapshots or `current.json`. Its data storage settings are `PLANNING_DATA_STORAGE_ACCOUNT`, `PLANNING_DATA_SOURCE_CONTAINER`, and `PLANNING_DATA_CANDIDATE_CONTAINER`.
 
 [Build and deploy scraper](.github/workflows/scraper.yml) uses the repository's existing GitHub OIDC configuration. The deployment identity has **Website Contributor** scoped to each of the API and scraper Function Apps. Scraper-only changes build on pull requests and deploy to the scraper on pushes to `main`. API changes use the API workflow. Both workflows also support manual runs on `main`.
+
+### Sources and review
+
+| Data | Official source | Handling |
+| --- | --- | --- |
+| UK CPI annual rate | [ONS series D7G7](https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/d7g7/mm23) | Reads the latest observation and publication date from the ONS API. Validates the series and date. |
+| Bank Rate | [Bank of England rate history](https://www.bankofengland.co.uk/boeapps/database/Bank-Rate.asp) | Reads the dated rate changes. An unchanged rate with an older effective date keeps the approved observation. |
+| Full new State Pension amount | [DWP benefit and pension rates](https://www.gov.uk/government/publications/benefit-and-pension-rates-2026-to-2027) | Finds the DWP HTML table through the GOV.UK Content API, then extracts the full weekly amount by tax-year column. Proposed rates stay in the review evidence. |
+| Income Tax and NI | [HMRC income tax](https://www.gov.uk/income-tax-rates), [Scottish Income Tax](https://www.gov.uk/scottish-income-tax), [Scottish Budget](https://www.gov.scot/publications/scottish-income-tax-rates-and-bands/), and [HMRC employer thresholds](https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027) | Stages source tables and text for review. Checks the upcoming-year employer thresholds and Scottish Budget publication when available. |
+| Private pensions and State Pension age | [HMRC pension tax guide](https://www.gov.uk/tax-on-your-private-pension), [minimum pension age](https://www.gov.uk/government/publications/increasing-normal-minimum-pension-age/increasing-normal-minimum-pension-age), [Pensions Regulator earnings thresholds](https://www.thepensionsregulator.gov.uk/en/employers/new-employers/im-an-employer-who-has-to-provide-a-pension/declare-your-compliance/ongoing-duties-for-employers/earnings-thresholds) and [DWP State Pension age timetable](https://www.gov.uk/government/publications/state-pension-age-timetable/state-pension-age-timetable) | Stages published allowance, threshold and age evidence for review. |
+
+Each candidate stores an app-schema-compatible planning snapshot and a review record with source URLs, available publication dates, changes and source tables. Changing financial observations leaves the approved long-term planning defaults intact. Reviewers must compare statutory evidence with the applicable rules and run the calculation regressions before publishing. The updater does not fetch personal pension forecasts or create an approved rules file.
+
+The updater skips future-year pages that return a 404 and records which ones are unavailable. Other source failures leave the approved snapshot in place and fail the job so Azure can retry. Identical results resolve to the same candidate blob, and the upload only succeeds if that blob doesn't already exist. The Azure blob's modification date records when the candidate was first staged.
+
+Run the updater checks locally with `dotnet test tests/LogoffDay.Scraper.Tests --configuration Release`. They use self-contained fixture responses. Network access is required for a live source check or a scheduled Azure run.
