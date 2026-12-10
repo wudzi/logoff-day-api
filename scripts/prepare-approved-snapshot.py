@@ -16,7 +16,7 @@ def main():
     parser.add_argument("draft", type=Path)
     parser.add_argument("signing_key", type=Path, help="Existing Logoff Day P-256 private key")
     parser.add_argument("output", type=Path, help="New directory for the signed snapshot and pointer")
-    parser.add_argument("--current", type=Path, help="Exact copy of the currently approved v2 snapshot, if published")
+    parser.add_argument("--current", type=Path, help="Exact copy of the currently approved financial snapshot, if published")
     args = parser.parse_args()
 
     review = json.loads(args.review.read_bytes())
@@ -46,7 +46,7 @@ def main():
     args.output.mkdir()
     (args.output / "snapshots").mkdir()
     (args.output / path).write_bytes(draft)
-    (args.output / "current-v2.json").write_text(
+    (args.output / "current.json").write_text(
         json.dumps({"snapshot": path, "signature": base64.b64encode(signature).decode("ascii")}) + "\n")
 
 

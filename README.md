@@ -1,18 +1,15 @@
 # Logoff Day API
 
-The .NET 10 Azure Function serves the approved UK financial snapshot at `GET /v2/planning-data`. The scraper, API and iOS app share the [combined snapshot shape](samples/snapshots/uk-financial-2026-12-v1.json). The same payload contains planning observations and assumptions alongside verified tax-year rules. The API serves the original bytes and a detached P-256 SHA-256 signature in `X-LogoffDay-Signature`. The app pins the publishing public key. The service accepts no personal plan data.
-
-The legacy planning-only endpoint remains available at `GET /v1/planning-data`. It uses the legacy pointer and can be retired separately after migration.
+The .NET 10 Azure Function serves the approved UK financial snapshot at `GET /v1/planning-data`. The scraper, API and iOS app share the [combined snapshot shape](samples/snapshots/uk-financial-2026-12-v1.json). The same payload contains planning observations and assumptions alongside verified tax-year rules. The API serves the original bytes and a detached P-256 SHA-256 signature in `X-LogoffDay-Signature`. The app pins the publishing public key. The service accepts no personal plan data.
 
 ## Prepare the data
 
-1. In Azure Storage, open or create the private container **planning-data**. It can be in a different storage account from the Function App’s runtime storage.
-2. Upload [the sample snapshot](samples/snapshots/uk-planning-2026-11-v2.json) under `snapshots/uk-planning-2026-11-v2.json`. In the portal upload dialog, use **Advanced → Upload to folder** and enter `snapshots`.
-3. Upload [current.json](samples/current.json) to the root of that container. Update the pointer only after uploading and validating the new immutable snapshot.
-4. In the Function App, enable a system-assigned identity in **Settings → Identity**. In the **planning-data** container, assign that identity **Storage Blob Data Reader** through **Access Control (IAM)**.
-5. In the Function App’s **Settings → Environment variables → App settings**, add `PLANNING_DATA_STORAGE_ACCOUNT` with the storage **account name**, then apply the changes.
+1. Create the private **planning-data** container.
+2. Upload the reviewed and signed financial snapshot and its `current.json` pointer using the approval steps below. The root pointer contains the versioned blob path and its detached signature. Snapshot files live under `snapshots/`.
+3. In the Function App, enable a system-assigned identity in **Settings → Identity**. In the **planning-data** container, assign that identity **Storage Blob Data Reader** through **Access Control (IAM)**.
+4. In the Function App’s **Settings → Environment variables → App settings**, add `PLANNING_DATA_STORAGE_ACCOUNT` with the storage account name, then apply the changes.
 
-These sample upload steps seed the legacy endpoint. Follow the approval steps below for v2. The data reader identity can access the container. Public callers can only read the selected snapshot through the endpoint. If the pointer or snapshot is missing or invalid, the API returns `503`. Successful responses include an ETag and a five-minute cache lifetime. A matching `If-None-Match` returns `304`.
+The data reader identity can access the container. Public callers can only read the selected snapshot through the endpoint. If the pointer or snapshot is missing or invalid, the API returns `503`. Successful responses include an ETag and a five-minute cache lifetime. A matching `If-None-Match` returns `304`.
 
 ## Connect GitHub Actions to Azure
 
@@ -32,7 +29,7 @@ The workflow runs tests on Linux and deploys to the **logoffday-api** Function A
 curl --fail-with-body -i https://logoffday-api-c9fxe6g7hbb2dghu.centralus-01.azurewebsites.net/v1/planning-data
 ```
 
-Expect HTTP `200`, a JSON response with version `uk-planning-2026-11-v2`, and an `ETag` header. Repeat with that value in `If-None-Match` to check for `304`.
+Expect HTTP `200`, the combined JSON snapshot, an `X-LogoffDay-Signature` header and an `ETag` header. Repeat with that ETag in `If-None-Match` to check for `304`. The route version identifies the public endpoint. The snapshot schema and revision govern compatibility and update order.
 
 ## Local checks
 
@@ -66,9 +63,9 @@ Each run stages review evidence at `candidates/<id>.json` and the exact app payl
 ### Approve and publish
 
 1. Download the matching review file and draft. Check effective dates, source changes and figures. Run the calculation regressions before approving statutory changes.
-2. Run `python3 scripts/prepare-approved-snapshot.py review.json draft.json <publishing-key.pem> <new-output-directory>`. For subsequent approvals pass `--current <current-approved-snapshot.json>`. The script checks that the draft matches the review file's SHA-256 and advances the approved revision. It signs the original bytes and writes the immutable snapshot and `current-v2.json`. The private key stays outside this repository, the Function Apps and GitHub Actions.
-3. Upload the prepared versioned file to **planning-data** with an if-none-match condition of `*` to protect immutable versions. Verify the stored bytes. Then upload `current-v2.json` with **If-None-Match** set to `*` for the initial publication or **If-Match** set to the previously read pointer ETag for an update. If another approval won the race, restage and review against that snapshot.
-4. Check that `GET /v2/planning-data` returns the approved bytes and `X-LogoffDay-Signature`, and that repeating the GET with the returned ETag produces `304`.
+2. Run `python3 scripts/prepare-approved-snapshot.py review.json draft.json <publishing-key.pem> <new-output-directory>`. For subsequent approvals pass `--current <current-approved-snapshot.json>`. The script checks that the draft matches the review file's SHA-256 and advances the approved revision. It signs the original bytes and writes the immutable snapshot and `current.json`. The private key stays outside this repository, the Function Apps and GitHub Actions.
+3. Upload the prepared versioned file to **planning-data** with an if-none-match condition of `*` to protect immutable versions. Verify the stored bytes. Then upload `current.json` with **If-None-Match** set to `*` for the initial publication or **If-Match** set to the previously read pointer ETag for an update. If another approval won the race, restage and review against that snapshot.
+4. Check that `GET /v1/planning-data` returns the approved bytes and `X-LogoffDay-Signature`, and that repeating the GET with the returned ETag produces `304`.
 
 The app includes a known-good copy and verifies downloaded snapshots before caching. Keep a secure backup of the dedicated publishing key. A key replacement requires distributing a build with the new public key before publishing updates signed only by that key.
 

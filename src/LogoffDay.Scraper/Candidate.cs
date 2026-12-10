@@ -14,21 +14,8 @@ public static class CandidateBuilder
 
     public static Candidate Build(string approvedPath, byte[] approvedJson, CollectedData collected)
     {
+        SnapshotContract.ValidateSnapshot(approvedPath, approvedJson);
         var previous = JsonNode.Parse(approvedJson)!.AsObject();
-        var legacy = previous["schemaVersion"]!.GetValue<int>() == 1;
-        if (legacy)
-        {
-            SnapshotContract.ReadSnapshot(approvedPath, approvedJson);
-            using var seed = typeof(CandidateBuilder).Assembly.GetManifestResourceStream("FinancialSnapshotSeed.json")!;
-            var baseline = JsonNode.Parse(seed)!.AsObject();
-            baseline["planningData"] = previous;
-            previous = baseline;
-        }
-        else
-        {
-            SnapshotContract.ReadFinancialSnapshot(approvedPath, approvedJson);
-        }
-
         var approvedVersion = previous["version"]!.GetValue<string>();
         var combined = previous.DeepClone().AsObject();
         var snapshot = combined["planningData"]!.AsObject();
@@ -107,7 +94,7 @@ public static class CandidateBuilder
         }
 
         if (changes.Count > 0) snapshot["version"] = $"uk-planning-{Fingerprint(snapshot)[..16]}";
-        if (legacy || changes.Count > 0 || changedRuleYear.HasValue)
+        if (changes.Count > 0 || changedRuleYear.HasValue)
         {
             combined["revision"] = checked(previous["revision"]!.GetValue<int>() + 1);
             combined["version"] = $"uk-financial-{Fingerprint(combined)[..16]}";
@@ -115,7 +102,7 @@ public static class CandidateBuilder
 
         var version = combined["version"]!.GetValue<string>();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(combined, Json);
-        SnapshotContract.ReadFinancialSnapshot($"snapshots/{version}.json", bytes);
+        SnapshotContract.ValidateSnapshot($"snapshots/{version}.json", bytes);
         var bundle = new
         {
             candidateSchemaVersion = 2,

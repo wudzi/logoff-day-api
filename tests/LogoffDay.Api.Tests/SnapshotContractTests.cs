@@ -1,5 +1,5 @@
 using System.Net;
-using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure;
@@ -17,23 +17,24 @@ namespace LogoffDay.Api.Tests;
 public class SnapshotContractTests
 {
     private static readonly string SampleRoot = Path.Combine(AppContext.BaseDirectory, "samples");
-    private const string VersionedPath = "snapshots/uk-planning-2026-11-v2.json";
+    private const string VersionedPath = "snapshots/uk-financial-2026-12-v1.json";
 
     [Fact]
-    public async Task ReturnsTheOriginalApprovedBytesAndHonoursConditionalRequests()
+    public async Task ReturnsApprovedCombinedBytesAndSignatureAndHonoursConditionalRequests()
     {
-        var pointer = File.ReadAllBytes(Path.Combine(SampleRoot, "current.json"));
         var payload = File.ReadAllBytes(Path.Combine(SampleRoot, VersionedPath));
-        var store = new SnapshotStore(new SampleContainer(new Dictionary<string, byte[]>
-        {
-            ["current.json"] = pointer,
-            [VersionedPath] = payload
-        }));
-        var function = new PlanningDataFunction(store, NullLogger<PlanningDataFunction>.Instance);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var signature = Convert.ToBase64String(key.SignData(payload, HashAlgorithmName.SHA256,
+            DSASignatureFormat.Rfc3279DerSequence));
+        var pointer = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = VersionedPath, signature });
+        var blobs = new Dictionary<string, byte[]> { ["current.json"] = pointer, [VersionedPath] = payload };
+        var function = new PlanningDataFunction(new SnapshotStore(new SampleContainer(blobs)),
+            NullLogger<PlanningDataFunction>.Instance);
 
         var response = await function.GetAsync(new Request(), CancellationToken.None);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(payload, ((MemoryStream)response.Body).ToArray());
+        Assert.Equal(signature, response.Headers.GetValues("X-LogoffDay-Signature").Single());
         Assert.Equal("application/json; charset=utf-8", response.Headers.GetValues("Content-Type").Single());
         var etag = response.Headers.GetValues("ETag").Single();
 
@@ -43,40 +44,17 @@ public class SnapshotContractTests
         Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
         Assert.Equal(0, unchanged.Body.Length);
         Assert.Equal(etag, unchanged.Headers.GetValues("ETag").Single());
-    }
-
-    [Fact]
-    public async Task V2ReturnsTheApprovedCombinedBytesAndDetachedSignature()
-    {
-        const string path = "snapshots/uk-financial-2026-12-v1.json";
-        var payload = File.ReadAllBytes(Path.Combine(SampleRoot, path));
-        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
-        var signed = key.SignData(payload, System.Security.Cryptography.HashAlgorithmName.SHA256,
-            System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence);
-        var signature = Convert.ToBase64String(signed);
-        var pointer = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = path, signature });
-        var blobs = new Dictionary<string, byte[]> { ["current-v2.json"] = pointer, [path] = payload };
-        var function = new PlanningDataFunction(new SnapshotStore(new SampleContainer(blobs)),
-            NullLogger<PlanningDataFunction>.Instance);
-
-        var response = await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(payload, ((MemoryStream)response.Body).ToArray());
-        Assert.Equal(signature, response.Headers.GetValues("X-LogoffDay-Signature").Single());
-        var request = new Request();
-        request.Headers.Add("If-None-Match", response.Headers.GetValues("ETag").Single());
-        Assert.Equal(HttpStatusCode.NotModified,
-            (await function.GetFinancialSnapshotAsync(request, CancellationToken.None)).StatusCode);
 
         var corrupt = JsonNode.Parse(payload)!;
         corrupt["financialRules"]![0]!.AsObject().Remove("pensions");
-        blobs[path] = JsonSerializer.SerializeToUtf8Bytes(corrupt);
+        blobs[VersionedPath] = JsonSerializer.SerializeToUtf8Bytes(corrupt);
         Assert.Equal(HttpStatusCode.ServiceUnavailable,
-            (await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None)).StatusCode);
-        blobs["current-v2.json"] = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = path });
-        blobs[path] = payload;
+            (await function.GetAsync(new Request(), CancellationToken.None)).StatusCode);
+
+        blobs["current.json"] = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = VersionedPath });
+        blobs[VersionedPath] = payload;
         Assert.Equal(HttpStatusCode.ServiceUnavailable,
-            (await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None)).StatusCode);
+            (await function.GetAsync(new Request(), CancellationToken.None)).StatusCode);
     }
 
     [Fact]
@@ -102,22 +80,31 @@ public class SnapshotContractTests
     [InlineData("https://example.com/snapshots/any.json")]
     public void RejectsPointersOutsideTheSnapshotNamingContract(string path)
     {
-        var pointer = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = path });
-        Assert.Throws<InvalidDataException>(() => SnapshotContract.ReadPointer(pointer));
+        var pointer = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            snapshot = path,
+            signature = Convert.ToBase64String(new byte[8])
+        });
+        Assert.Throws<InvalidDataException>(() => SnapshotContract.ReadSignedPointer(pointer));
     }
 
     [Fact]
     public void RejectsWrongSchemaMismatchedVersionsAndMissingFinancialFields()
     {
         var json = JsonNode.Parse(File.ReadAllBytes(Path.Combine(SampleRoot, VersionedPath)))!.AsObject();
-        byte[] Bytes() => Encoding.UTF8.GetBytes(json.ToJsonString());
+        byte[] Bytes() => JsonSerializer.SerializeToUtf8Bytes(json);
 
-        Assert.Throws<InvalidDataException>(() => SnapshotContract.ReadSnapshot("snapshots/other.json", Bytes()));
-        json["schemaVersion"] = 2;
-        Assert.Throws<InvalidDataException>(() => SnapshotContract.ReadSnapshot(VersionedPath, Bytes()));
+        Assert.Throws<InvalidDataException>(() => SnapshotContract.ValidateSnapshot("snapshots/other.json", Bytes()));
         json["schemaVersion"] = 1;
-        json["planningDefaults"]!.AsObject().Remove("annualInflationBasisPoints");
-        Assert.Throws<JsonException>(() => SnapshotContract.ReadSnapshot(VersionedPath, Bytes()));
+        Assert.Throws<InvalidDataException>(() => SnapshotContract.ValidateSnapshot(VersionedPath, Bytes()));
+        json["schemaVersion"] = 2;
+
+        var planning = json["planningData"]!.AsObject();
+        planning["schemaVersion"] = 2;
+        Assert.Throws<InvalidDataException>(() => SnapshotContract.ValidateSnapshot(VersionedPath, Bytes()));
+        planning["schemaVersion"] = 1;
+        planning["planningDefaults"]!.AsObject().Remove("annualInflationBasisPoints");
+        Assert.Throws<JsonException>(() => SnapshotContract.ValidateSnapshot(VersionedPath, Bytes()));
     }
 
     private sealed class SampleContainer(Dictionary<string, byte[]> blobs) : BlobContainerClient

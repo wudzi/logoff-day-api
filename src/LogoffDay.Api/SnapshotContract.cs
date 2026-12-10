@@ -1,12 +1,11 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace LogoffDay.Api;
 
-public sealed record PlanningSnapshot(byte[] Bytes, string ETag, string? Signature = null)
+public sealed record PlanningSnapshot(byte[] Bytes, string ETag, string Signature)
 {
     public bool Matches(IEnumerable<string> headerValues)
     {
@@ -20,53 +19,26 @@ public sealed record PlanningSnapshot(byte[] Bytes, string ETag, string? Signatu
 
 public static partial class SnapshotContract
 {
+    public const string ApprovedPointerBlob = "current.json";
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    public static string ReadPointer(byte[] json)
-    {
-        var pointer = JsonSerializer.Deserialize<Pointer>(json, JsonOptions);
-        if (pointer?.Snapshot is not { } name || !SnapshotPath().IsMatch(name))
-        {
-            throw new InvalidDataException("The current pointer must name a versioned snapshot.");
-        }
-
-        return name;
-    }
-
-    public static PlanningSnapshot ReadSnapshot(string path, byte[] json)
-    {
-        var snapshot = JsonSerializer.Deserialize<Snapshot>(json, JsonOptions);
-        if (snapshot is null || snapshot.SchemaVersion != 1 || string.IsNullOrWhiteSpace(snapshot.Version)
-            || path != $"snapshots/{snapshot.Version}.json" || !SnapshotPath().IsMatch(path)
-            || snapshot.PlanningDefaults is not { AnnualInflationBasisPoints: > -10_000 }
-            || !ValidCpi(snapshot.ObservedCPI)
-            || (snapshot.ObservedBankRate is { } bank && (bank.AnnualRateBasisPoints <= -10_000
-                || !PublicationDate(bank.PublishedOn, out _) || !Source(bank.SourceURL, "www.bankofengland.co.uk")))
-            || (snapshot.StatePensionReference is { } pension && (pension.TaxYearStart is < 1 or >= 9999
-                || pension.FullNewWeeklyPence <= 0 || !Source(pension.SourceURL, "www.gov.uk"))))
-        {
-            throw new InvalidDataException("The current planning snapshot is invalid.");
-        }
-
-        var hash = Convert.ToHexStringLower(SHA256.HashData(json));
-        return new PlanningSnapshot(json, $"\"{hash}\"");
-    }
-
     public static (string Path, string Signature) ReadSignedPointer(byte[] json)
     {
-        var path = ReadPointer(json);
         var pointer = JsonSerializer.Deserialize<Pointer>(json, JsonOptions);
-        var signature = pointer?.Signature;
+        if (pointer?.Snapshot is not { } path || !SnapshotPath().IsMatch(path))
+            throw new InvalidDataException("The current pointer must name a versioned snapshot.");
+        var signature = pointer.Signature;
         if (signature is null || signature.Length > 108 || signature.Any(char.IsWhiteSpace)
             || !Convert.TryFromBase64String(signature, new byte[81], out var length) || length is < 8 or > 72)
             throw new InvalidDataException("The approved snapshot pointer requires a P-256 signature.");
         return (path, signature);
     }
 
-    public static PlanningSnapshot ReadFinancialSnapshot(string path, byte[] json, string? signature = null)
+    public static void ValidateSnapshot(string path, byte[] json)
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -74,9 +46,7 @@ public static partial class SnapshotContract
             || path != $"snapshots/{root.GetProperty("version").GetString()}.json" || !SnapshotPath().IsMatch(path))
             throw new InvalidDataException("Invalid combined financial snapshot metadata.");
 
-        var planning = root.GetProperty("planningData");
-        ReadSnapshot($"snapshots/{planning.GetProperty("version").GetString()}.json",
-            System.Text.Encoding.UTF8.GetBytes(planning.GetRawText()));
+        ValidatePlanningData(root.GetProperty("planningData"));
         var years = root.GetProperty("financialRules").EnumerateArray().ToArray();
         if (years.Length is < 1 or > 64) throw new InvalidDataException("Invalid number of financial rule years.");
         var previousYear = 0;
@@ -91,9 +61,20 @@ public static partial class SnapshotContract
             ValidateRules(rules);
             previousYear = year;
         }
+    }
 
-        var hash = Convert.ToHexStringLower(SHA256.HashData(json));
-        return new PlanningSnapshot(json, $"\"{hash}\"", signature);
+    private static void ValidatePlanningData(JsonElement value)
+    {
+        var planning = value.Deserialize<PlanningData>(JsonOptions);
+        if (planning is null || planning.SchemaVersion != 1
+            || string.IsNullOrWhiteSpace(planning.Version) || !SnapshotPath().IsMatch($"snapshots/{planning.Version}.json")
+            || planning.PlanningDefaults is not { AnnualInflationBasisPoints: > -10_000 }
+            || !ValidCpi(planning.ObservedCPI)
+            || (planning.ObservedBankRate is { } bank && (bank.AnnualRateBasisPoints <= -10_000
+                || !PublicationDate(bank.PublishedOn, out _) || !Source(bank.SourceURL, "www.bankofengland.co.uk")))
+            || (planning.StatePensionReference is { } pension && (pension.TaxYearStart is < 1 or >= 9999
+                || pension.FullNewWeeklyPence <= 0 || !Source(pension.SourceURL, "www.gov.uk"))))
+            throw new InvalidDataException("The planning data section is invalid.");
     }
 
     private static void ValidateRules(JsonElement rules)
@@ -164,7 +145,7 @@ public static partial class SnapshotContract
     private static partial Regex SnapshotPath();
 
     private sealed record Pointer(string? Snapshot, string? Signature);
-    private sealed record Snapshot(int SchemaVersion, string? Version, Defaults? PlanningDefaults, Cpi? ObservedCPI,
+    private sealed record PlanningData(int SchemaVersion, string? Version, Defaults? PlanningDefaults, Cpi? ObservedCPI,
         BankRate? ObservedBankRate, Pension? StatePensionReference);
     private sealed record Defaults([property: JsonRequired] int AnnualInflationBasisPoints);
     private sealed record Cpi([property: JsonRequired] int AnnualRateBasisPoints, int PeriodYear, int PeriodMonth, string? PublishedOn,

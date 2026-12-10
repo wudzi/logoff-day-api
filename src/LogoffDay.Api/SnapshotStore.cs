@@ -1,28 +1,23 @@
+using System.Security.Cryptography;
 using Azure.Storage.Blobs;
 
 namespace LogoffDay.Api;
 
 public sealed class SnapshotStore(BlobContainerClient? container)
 {
-    public async Task<PlanningSnapshot> ReadAsync(CancellationToken cancellationToken, bool financial = false)
+    public async Task<PlanningSnapshot> ReadAsync(CancellationToken cancellationToken)
     {
         if (container is null)
         {
             throw new InvalidDataException("Planning data storage is not configured.");
         }
 
-        if (financial)
-        {
-            var signed = await ReadBlobAsync(container.GetBlobClient("current-v2.json"), 1024, cancellationToken);
-            var (path, signature) = SnapshotContract.ReadSignedPointer(signed);
-            var snapshot = await ReadBlobAsync(container.GetBlobClient(path), 128 * 1024, cancellationToken);
-            return SnapshotContract.ReadFinancialSnapshot(path, snapshot, signature);
-        }
-
-        var pointer = await ReadBlobAsync(container.GetBlobClient("current.json"), 1024, cancellationToken);
-        var blob = SnapshotContract.ReadPointer(pointer);
-        var bytes = await ReadBlobAsync(container.GetBlobClient(blob), 128 * 1024, cancellationToken);
-        return SnapshotContract.ReadSnapshot(blob, bytes);
+        var pointer = await ReadBlobAsync(container.GetBlobClient(SnapshotContract.ApprovedPointerBlob), 1024, cancellationToken);
+        var (path, signature) = SnapshotContract.ReadSignedPointer(pointer);
+        var bytes = await ReadBlobAsync(container.GetBlobClient(path), 128 * 1024, cancellationToken);
+        SnapshotContract.ValidateSnapshot(path, bytes);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return new PlanningSnapshot(bytes, $"\"{hash}\"", signature);
     }
 
     private static async Task<byte[]> ReadBlobAsync(BlobClient blob, int limit, CancellationToken cancellationToken)

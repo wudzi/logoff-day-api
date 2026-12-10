@@ -11,21 +11,14 @@ namespace LogoffDay.Api;
 public sealed class PlanningDataFunction(SnapshotStore store, ILogger<PlanningDataFunction> logger)
 {
     [Function("PlanningData")]
-    public Task<HttpResponseData> GetAsync(
+    public async Task<HttpResponseData> GetAsync(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "v1/planning-data")] HttpRequestData request,
-        CancellationToken cancellationToken) => RespondAsync(request, cancellationToken, financial: false);
-
-    [Function("FinancialSnapshot")]
-    public Task<HttpResponseData> GetFinancialSnapshotAsync(
-        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "v2/planning-data")] HttpRequestData request,
-        CancellationToken cancellationToken) => RespondAsync(request, cancellationToken, financial: true);
-
-    private async Task<HttpResponseData> RespondAsync(HttpRequestData request, CancellationToken cancellationToken, bool financial)
+        CancellationToken cancellationToken)
     {
         PlanningSnapshot snapshot;
         try
         {
-            snapshot = await store.ReadAsync(cancellationToken, financial);
+            snapshot = await store.ReadAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is RequestFailedException or AuthenticationFailedException or InvalidDataException
                                           or JsonException or IOException or KeyNotFoundException or InvalidOperationException or OverflowException or FormatException)
@@ -44,7 +37,7 @@ public sealed class PlanningDataFunction(SnapshotStore store, ILogger<PlanningDa
         response.Headers.Add("ETag", snapshot.ETag);
         if (!matches)
         {
-            if (snapshot.Signature is { } signature) response.Headers.Add("X-LogoffDay-Signature", signature);
+            response.Headers.Add("X-LogoffDay-Signature", snapshot.Signature);
             response.Headers.Add("Content-Type", "application/json; charset=utf-8");
             await response.Body.WriteAsync(snapshot.Bytes, cancellationToken);
         }

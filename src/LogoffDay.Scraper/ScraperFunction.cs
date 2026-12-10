@@ -33,24 +33,8 @@ public sealed class ScraperStorage(BlobContainerClient approved, BlobContainerCl
 {
     public async Task<(string Path, byte[] Json)> ReadApprovedAsync(CancellationToken cancellationToken)
     {
-        byte[]? signed = null;
-        try
-        {
-            signed = await DownloadAsync(approved.GetBlobClient("current-v2.json"), 1024, cancellationToken);
-        }
-        catch (RequestFailedException error) when (error.ErrorCode == "BlobNotFound")
-        {
-            // Bootstrap from the legacy data only while no v2 snapshot has been published.
-        }
-
-        if (signed is not null)
-        {
-            var (financialPath, _) = SnapshotContract.ReadSignedPointer(signed);
-            return (financialPath, await DownloadAsync(approved.GetBlobClient(financialPath), 128 * 1024, cancellationToken));
-        }
-
-        var pointer = await DownloadAsync(approved.GetBlobClient("current.json"), 1024, cancellationToken);
-        var path = SnapshotContract.ReadPointer(pointer);
+        var pointer = await DownloadAsync(approved.GetBlobClient(SnapshotContract.ApprovedPointerBlob), 1024, cancellationToken);
+        var (path, _) = SnapshotContract.ReadSignedPointer(pointer);
         return (path, await DownloadAsync(approved.GetBlobClient(path), 128 * 1024, cancellationToken));
     }
 

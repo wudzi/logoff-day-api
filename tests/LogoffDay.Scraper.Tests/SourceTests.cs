@@ -9,7 +9,7 @@ namespace LogoffDay.Scraper.Tests;
 public sealed class SourceTests
 {
     private static readonly DateOnly Today = new(2026, 12, 10);
-    private const string Snapshot = "snapshots/uk-planning-2026-11-v2.json";
+    private const string Snapshot = "snapshots/uk-financial-2026-12-v1.json";
     private static byte[] Approved => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "samples", Snapshot));
 
     [Fact]
