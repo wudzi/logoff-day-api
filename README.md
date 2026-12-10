@@ -19,7 +19,7 @@ The data reader identity can access the container. Public callers can only read 
 The workflow runs tests on Linux and deploys to the **logoffday-api** Function App from `main`. Deployment is skipped until its three GitHub repository variables are set.
 
 1. In Azure, create a **user-assigned managed identity** named `logoffday-api-deploy` in the Function App’s resource group. This is separate from the Function App’s own data reader identity.
-2. On the deployment identity, open **Federated credentials → Add credential**. Pick the GitHub Actions scenario, enter organization `wudzi` and repository `logoff-day-api`, then choose entity type **Branch** and branch `main`. The resulting subject should be `repo:wudzi/logoff-day-api:ref:refs/heads/main`.
+2. On the deployment identity, open **Federated credentials → Add credential**. Pick the GitHub Actions scenario, enter organization `wudzi` (ID `51097383`) and repository `logoff-day-api` (ID `1491802385`), then choose entity type **Branch** and branch `main`. The resulting immutable subject should be `repo:wudzi@51097383/logoff-day-api@1491802385:ref:refs/heads/main`.
 3. On the **Function App** itself, open **Access Control (IAM)** and assign **Website Contributor** to the deployment identity. Scope that assignment to the app.
 4. In GitHub, open **Settings → Secrets and variables → Actions → Variables** and add `AZURE_CLIENT_ID` from the deployment identity, plus `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` for the Function App’s subscription. All three are IDs. OIDC handles authentication without a password or publish profile.
 5. In GitHub **Actions → Test and deploy API**, choose **Run workflow** on `main`. Later pushes to `main` deploy automatically after tests pass.
