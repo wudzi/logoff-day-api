@@ -42,3 +42,11 @@ dotnet publish src/LogoffDay.Api --configuration Release --output artifacts/api
 ```
 
 The tests use in-memory blobs and exercise the endpoint with the committed sample. A local live Functions host requires Azure Functions Core Tools and an identity with access to the configured container.
+
+## Scraper infrastructure
+
+The scraper has its own .NET 10 Flex Consumption Function App, **logoffday-scraper**, in Central US. Its Azure Functions runtime uses the dedicated **logoffdayscraperruntime** storage account. The deployment currently contains only the Functions host. It has no scheduled or HTTP functions.
+
+The scraper's system-assigned identity can read approved snapshots in **logoffdaydata / planning-data** and write drafts to the private **logoffdaydata / planning-candidates** container. Publishing is a separate step. The scraper cannot overwrite the approved snapshots or `current.json`. Its data storage settings are `PLANNING_DATA_STORAGE_ACCOUNT`, `PLANNING_DATA_SOURCE_CONTAINER`, and `PLANNING_DATA_CANDIDATE_CONTAINER`.
+
+[Build and deploy scraper](.github/workflows/scraper.yml) uses the repository's existing GitHub OIDC configuration. The deployment identity has **Website Contributor** scoped to each of the API and scraper Function Apps. Scraper-only changes build on pull requests and deploy to the scraper on pushes to `main`. API changes use the API workflow. Both workflows also support manual runs on `main`.

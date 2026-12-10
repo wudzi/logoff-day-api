@@ -1,0 +1,55 @@
+name: Build and deploy scraper
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/LogoffDay.Scraper/**'
+      - '.github/workflows/scraper.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/LogoffDay.Scraper/**'
+      - '.github/workflows/scraper.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build src/LogoffDay.Scraper --configuration Release
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: logoffday-scraper-deployment
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish Functions package
+        run: dotnet publish src/LogoffDay.Scraper --configuration Release --output artifacts/scraper
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy to the scraper Function App
+        uses: Azure/functions-action@v1
+        with:
+          app-name: logoffday-scraper
+          package: artifacts/scraper
