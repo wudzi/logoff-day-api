@@ -1,8 +1,8 @@
 # Logoff Day API
 
-The .NET 10 Azure Function serves the currently approved public UK planning-data snapshot at `GET /v1/planning-data`. It reads a private Azure Blob container and preserves the original JSON bytes. It accepts no personal plan data.
+The .NET 10 Azure Function serves the approved UK financial snapshot at `GET /v2/planning-data`. The scraper, API and iOS app share the [combined snapshot shape](samples/snapshots/uk-financial-2026-12-v1.json). The same payload contains planning observations and assumptions alongside verified tax-year rules. The API serves the original bytes and a detached P-256 SHA-256 signature in `X-LogoffDay-Signature`. The app pins the publishing public key. The service accepts no personal plan data.
 
-This is the first, unsigned deployment for testing the publishing path. The versioned sample comes from the iOS repository. The updater, signing, and the iOS download and cache are separate work. Keep the app using the bundled sample until signature verification is in place.
+The legacy planning-only endpoint remains available at `GET /v1/planning-data`. It uses the legacy pointer and can be retired separately after migration.
 
 ## Prepare the data
 
@@ -12,7 +12,7 @@ This is the first, unsigned deployment for testing the publishing path. The vers
 4. In the Function App, enable a system-assigned identity in **Settings → Identity**. In the **planning-data** container, assign that identity **Storage Blob Data Reader** through **Access Control (IAM)**.
 5. In the Function App’s **Settings → Environment variables → App settings**, add `PLANNING_DATA_STORAGE_ACCOUNT` with the storage **account name**, then apply the changes.
 
-The data reader identity can access the container. Public callers can only read the selected snapshot through the endpoint. If the pointer or snapshot is missing or invalid, the API returns `503`. Successful responses include an ETag and a five-minute cache lifetime. A matching `If-None-Match` returns `304`.
+These sample upload steps seed the legacy endpoint. Follow the approval steps below for v2. The data reader identity can access the container. Public callers can only read the selected snapshot through the endpoint. If the pointer or snapshot is missing or invalid, the API returns `503`. Successful responses include an ETag and a five-minute cache lifetime. A matching `If-None-Match` returns `304`.
 
 ## Connect GitHub Actions to Azure
 
@@ -58,10 +58,19 @@ The scraper's system-assigned identity can read approved snapshots in **logoffda
 | UK CPI annual rate | [ONS series D7G7](https://www.ons.gov.uk/economy/inflationandpriceindices/timeseries/d7g7/mm23) | Reads the latest observation and publication date from the ONS API. Validates the series and date. |
 | Bank Rate | [Bank of England rate history](https://www.bankofengland.co.uk/boeapps/database/Bank-Rate.asp) | Reads the dated rate changes. An unchanged rate with an older effective date keeps the approved observation. |
 | Full new State Pension amount | [DWP benefit and pension rates](https://www.gov.uk/government/publications/benefit-and-pension-rates-2026-to-2027) | Finds the DWP HTML table through the GOV.UK Content API, then extracts the full weekly amount by tax-year column. Proposed rates stay in the review evidence. |
-| Income Tax and NI | [HMRC income tax](https://www.gov.uk/income-tax-rates), [Scottish Income Tax](https://www.gov.uk/scottish-income-tax), [Scottish Budget](https://www.gov.scot/publications/scottish-income-tax-rates-and-bands/), and [HMRC employer thresholds](https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027) | Stages source tables and text for review. Checks the upcoming-year employer thresholds and Scottish Budget publication when available. |
-| Private pensions and State Pension age | [HMRC pension tax guide](https://www.gov.uk/tax-on-your-private-pension), [minimum pension age](https://www.gov.uk/government/publications/increasing-normal-minimum-pension-age/increasing-normal-minimum-pension-age), [Pensions Regulator earnings thresholds](https://www.thepensionsregulator.gov.uk/en/employers/new-employers/im-an-employer-who-has-to-provide-a-pension/declare-your-compliance/ongoing-duties-for-employers/earnings-thresholds) and [DWP State Pension age timetable](https://www.gov.uk/government/publications/state-pension-age-timetable/state-pension-age-timetable) | Stages published allowance, threshold and age evidence for review. |
+| Income Tax and NI | [HMRC income tax](https://www.gov.uk/income-tax-rates), [Scottish Income Tax](https://www.gov.uk/scottish-income-tax) and [HMRC employer thresholds](https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027) | Builds the applicable tax bands, Personal Allowance and taper, and monthly category A NI rates directly in the app schema. Upcoming-year evidence is retained for review. |
+| Private pensions and State Pension age | [HMRC pension tax guide](https://www.gov.uk/tax-on-your-private-pension), [minimum pension age](https://www.gov.uk/government/publications/increasing-normal-minimum-pension-age/increasing-normal-minimum-pension-age), [Pensions Regulator earnings thresholds](https://www.thepensionsregulator.gov.uk/en/employers/new-employers/im-an-employer-who-has-to-provide-a-pension/declare-your-compliance/ongoing-duties-for-employers/earnings-thresholds) and [DWP State Pension age timetable](https://www.gov.uk/government/publications/state-pension-age-timetable/state-pension-age-timetable) | Builds pension allowances, tax relief, monthly qualifying earnings and the normal minimum pension age transition directly in the app schema. DWP State Pension age cohort tables are retained as evidence for the app’s date logic. |
 
-Each candidate stores an app-schema-compatible planning snapshot and a review record with source URLs, available publication dates, changes and source tables. Changing financial observations leaves the approved long-term planning defaults intact. Reviewers must compare statutory evidence with the applicable rules and run the calculation regressions before publishing. The updater does not fetch personal pension forecasts or create an approved rules file.
+Each run stages review evidence at `candidates/<id>.json` and the exact app payload at `drafts/<id>.json` in the private candidate container. The review file records the payload SHA-256, source URLs, available publication dates, proposed rates and detected changes. The payload retains previously approved rule years and adds the current year when official sources cover it. An ambiguous or malformed required source fails the run. The approved snapshot remains available.
+
+### Approve and publish
+
+1. Download the matching review file and draft. Check effective dates, source changes and figures. Run the calculation regressions before approving statutory changes.
+2. Run `python3 scripts/prepare-approved-snapshot.py review.json draft.json <publishing-key.pem> <new-output-directory>`. For subsequent approvals pass `--current <current-approved-snapshot.json>`. The script checks that the draft matches the review file's SHA-256 and advances the approved revision. It signs the original bytes and writes the immutable snapshot and `current-v2.json`. The private key stays outside this repository, the Function Apps and GitHub Actions.
+3. Upload the prepared versioned file to **planning-data** with an if-none-match condition of `*` to protect immutable versions. Verify the stored bytes. Then upload `current-v2.json` with **If-None-Match** set to `*` for the initial publication or **If-Match** set to the previously read pointer ETag for an update. If another approval won the race, restage and review against that snapshot.
+4. Check that `GET /v2/planning-data` returns the approved bytes and `X-LogoffDay-Signature`, and that repeating the GET with the returned ETag produces `304`.
+
+The app includes a known-good copy and verifies downloaded snapshots before caching. Keep a secure backup of the dedicated publishing key. A key replacement requires distributing a build with the new public key before publishing updates signed only by that key.
 
 The updater skips future-year pages that return a 404 and records which ones are unavailable. Other source failures leave the approved snapshot in place and fail the job so Azure can retry. Identical results resolve to the same candidate blob, and the upload only succeeds if that blob doesn't already exist. The Azure blob's modification date records when the candidate was first staged.
 

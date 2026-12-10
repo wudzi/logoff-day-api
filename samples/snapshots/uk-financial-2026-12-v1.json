@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 2,
+  "version": "uk-financial-2026-12-v1",
+  "revision": 1,
+  "planningData": {
+    "schemaVersion": 1,
+    "version": "uk-planning-2026-11-v2",
+    "planningDefaults": {
+      "annualInflationBasisPoints": 250
+    },
+    "observedCPI": {
+      "annualRateBasisPoints": 360,
+      "periodYear": 2026,
+      "periodMonth": 10,
+      "publishedOn": "2026-11-18",
+      "seriesID": "D7G7",
+      "sourceURL": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/october2026"
+    },
+    "observedBankRate": {
+      "annualRateBasisPoints": 400,
+      "publishedOn": "2026-11-05",
+      "sourceURL": "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026"
+    },
+    "statePensionReference": {
+      "taxYearStart": 2026,
+      "fullNewWeeklyPence": 24130,
+      "sourceURL": "https://www.gov.uk/government/publications/benefit-and-pension-rates-2026-to-2027/proposed-benefit-and-pension-rates-2026-to-2027"
+    }
+  },
+  "financialRules": [
+    {
+      "schemaVersion": 1,
+      "version": "uk-2026-27-v1",
+      "taxYearStart": 2026,
+      "personalAllowance": 12570,
+      "personalAllowanceTaperStart": 100000,
+      "standardBands": [
+        {
+          "upTo": 37700,
+          "rateBasisPoints": 2000,
+          "extendForReliefAtSource": true
+        },
+        {
+          "upTo": 125140,
+          "rateBasisPoints": 4000,
+          "extendForReliefAtSource": true
+        },
+        {
+          "rateBasisPoints": 4500,
+          "extendForReliefAtSource": false
+        }
+      ],
+      "scottishBands": [
+        {
+          "upTo": 3967,
+          "rateBasisPoints": 1900,
+          "extendForReliefAtSource": false
+        },
+        {
+          "upTo": 16956,
+          "rateBasisPoints": 2000,
+          "extendForReliefAtSource": true
+        },
+        {
+          "upTo": 31092,
+          "rateBasisPoints": 2100,
+          "extendForReliefAtSource": true
+        },
+        {
+          "upTo": 62430,
+          "rateBasisPoints": 4200,
+          "extendForReliefAtSource": true
+        },
+        {
+          "upTo": 125140,
+          "rateBasisPoints": 4500,
+          "extendForReliefAtSource": true
+        },
+        {
+          "rateBasisPoints": 4800,
+          "extendForReliefAtSource": false
+        }
+      ],
+      "monthlyNationalInsurance": {
+        "primaryThreshold": 1048,
+        "upperEarningsLimit": 4189,
+        "mainRateBasisPoints": 800,
+        "upperRateBasisPoints": 200
+      },
+      "pensions": {
+        "monthlyQualifyingEarningsLower": 520,
+        "monthlyQualifyingEarningsUpper": 4189,
+        "reliefAtSourceBasisPoints": 2000,
+        "annualAllowance": 60000,
+        "thresholdIncomeLimit": 200000,
+        "minimumRelevantEarningsForRelief": 3600,
+        "moneyPurchaseAnnualAllowance": 10000,
+        "lumpSumAllowance": 268275,
+        "lumpSumAndDeathBenefitAllowance": 1073100,
+        "lumpSumTaxFreeBasisPoints": 2500,
+        "standardAgeBeforeChange": 55,
+        "standardAgeAfterChange": 57,
+        "ageChange": {
+          "year": 2028,
+          "month": 4,
+          "day": 6
+        }
+      },
+      "effectiveFrom": "2026-04-06",
+      "sources": {
+        "income-tax": "https://www.gov.uk/income-tax-rates",
+        "scottish-income-tax": "https://www.gov.uk/scottish-income-tax",
+        "national-insurance-2026": "https://www.gov.uk/guidance/rates-and-thresholds-for-employers-2026-to-2027",
+        "private-pension-tax": "https://www.gov.uk/tax-on-your-private-pension",
+        "money-purchase-allowance": "https://www.gov.uk/guidance/work-out-your-allowances-if-youve-flexibly-accessed-your-pension",
+        "normal-minimum-pension-age": "https://www.gov.uk/government/publications/increasing-normal-minimum-pension-age/increasing-normal-minimum-pension-age",
+        "workplace-qualifying-earnings": "https://www.thepensionsregulator.gov.uk/en/employers/new-employers/im-an-employer-who-has-to-provide-a-pension/declare-your-compliance/ongoing-duties-for-employers/earnings-thresholds"
+      }
+    }
+  ]
+}

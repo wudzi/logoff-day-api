@@ -10,9 +10,9 @@ public sealed record InflationObservation(int AnnualRateBasisPoints, int PeriodY
     DateOnly PublishedOn, string SeriesId, string SourceUrl);
 public sealed record BankRateObservation(int AnnualRateBasisPoints, DateOnly PublishedOn, string SourceUrl);
 public sealed record PensionQuote(int TaxYearStart, int FullNewWeeklyPence, bool Proposed, string SourceUrl);
-public sealed record Evidence(string Key, string SourceUrl, string? PublishedOn, string[] Text, string[][][] Tables);
+public sealed record Evidence(string Key, string SourceUrl, string? PublishedOn, string[] Text, string[][][] Tables, string[]? TableHeadings = null);
 public sealed record CollectedData(InflationObservation Inflation, BankRateObservation BankRate,
-    PensionQuote[] PensionRates, Evidence[] ReviewEvidence, string[] UnavailableOptionalSources);
+    PensionQuote[] PensionRates, Evidence[] ReviewEvidence, string[] UnavailableOptionalSources, int? ActiveTaxYear = null);
 
 public sealed class PublicSources(HttpClient http)
 {
@@ -35,6 +35,7 @@ public sealed class PublicSources(HttpClient http)
             GovEvidenceAsync("scottish-income-tax", "/scottish-income-tax", cancellationToken),
             GovEvidenceAsync($"national-insurance-{taxYear}", $"/guidance/rates-and-thresholds-for-employers-{taxYear}-to-{taxYear + 1}", cancellationToken),
             GovEvidenceAsync("private-pension-tax", "/tax-on-your-private-pension", cancellationToken),
+            GovEvidenceAsync("money-purchase-allowance", "/guidance/work-out-your-allowances-if-youve-flexibly-accessed-your-pension", cancellationToken),
             GovEvidenceAsync("normal-minimum-pension-age", "/government/publications/increasing-normal-minimum-pension-age/increasing-normal-minimum-pension-age", cancellationToken),
             GovEvidenceAsync("state-pension-age", "/government/publications/state-pension-age-timetable/state-pension-age-timetable", cancellationToken),
             PageEvidenceAsync("workplace-qualifying-earnings", Thresholds, true, false, cancellationToken)
@@ -62,7 +63,7 @@ public sealed class PublicSources(HttpClient http)
         if (pensions[1] is null) unavailable.Add($"state-pension-rate-{taxYear + 1}");
         return new(ParseInflation((await cpi)!, today), ParseBankRate((await bank)!, today),
             pensions.OfType<(PensionQuote Quote, Evidence Evidence)>().Select(item => item.Quote).ToArray(),
-            evidence, [.. unavailable]);
+            evidence, [.. unavailable], taxYear);
     }
 
     public static InflationObservation ParseInflation(string json, DateOnly today)
@@ -179,13 +180,22 @@ public sealed class PublicSources(HttpClient http)
         {
             throw new InvalidDataException($"No usable source evidence in {key}.");
         }
-        return new(key, url, date, paragraphs, tables);
+        var tableHeadings = new List<string>();
+        var heading = "";
+        foreach (var element in article.QuerySelectorAll("h2, h3, h4, table"))
+        {
+            if (element.LocalName != "table") heading = Clean(element.TextContent);
+            else if (ReadTable(element).Length > 0) tableHeadings.Add(heading);
+        }
+        return new(key, url, date, paragraphs, tables, [.. tableHeadings]);
     }
 
-    private static string[][][] Tables(IParentNode document) => document.QuerySelectorAll("table").Select(table =>
-        table.QuerySelectorAll("tr").Select(row => row.Children.Where(cell => cell.LocalName is "th" or "td")
-            .Select(cell => Clean(cell.TextContent)).ToArray()).Where(row => row.Length > 0).ToArray())
-        .Where(table => table.Length > 0).ToArray();
+    private static string[][][] Tables(IParentNode document) => document.QuerySelectorAll("table")
+        .Select(ReadTable).Where(table => table.Length > 0).ToArray();
+
+    private static string[][] ReadTable(IElement table) => table.QuerySelectorAll("tr")
+        .Select(row => row.Children.Where(cell => cell.LocalName is "th" or "td")
+            .Select(cell => Clean(cell.TextContent)).ToArray()).Where(row => row.Length > 0).ToArray();
 
     private static string Clean(string value) => Regex.Replace(value, @"\s+", " ").Trim();
 

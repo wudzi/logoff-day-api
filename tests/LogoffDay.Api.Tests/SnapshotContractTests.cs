@@ -46,6 +46,40 @@ public class SnapshotContractTests
     }
 
     [Fact]
+    public async Task V2ReturnsTheApprovedCombinedBytesAndDetachedSignature()
+    {
+        const string path = "snapshots/uk-financial-2026-12-v1.json";
+        var payload = File.ReadAllBytes(Path.Combine(SampleRoot, path));
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var signed = key.SignData(payload, System.Security.Cryptography.HashAlgorithmName.SHA256,
+            System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence);
+        var signature = Convert.ToBase64String(signed);
+        var pointer = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = path, signature });
+        var blobs = new Dictionary<string, byte[]> { ["current-v2.json"] = pointer, [path] = payload };
+        var function = new PlanningDataFunction(new SnapshotStore(new SampleContainer(blobs)),
+            NullLogger<PlanningDataFunction>.Instance);
+
+        var response = await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(payload, ((MemoryStream)response.Body).ToArray());
+        Assert.Equal(signature, response.Headers.GetValues("X-LogoffDay-Signature").Single());
+        var request = new Request();
+        request.Headers.Add("If-None-Match", response.Headers.GetValues("ETag").Single());
+        Assert.Equal(HttpStatusCode.NotModified,
+            (await function.GetFinancialSnapshotAsync(request, CancellationToken.None)).StatusCode);
+
+        var corrupt = JsonNode.Parse(payload)!;
+        corrupt["financialRules"]![0]!.AsObject().Remove("pensions");
+        blobs[path] = JsonSerializer.SerializeToUtf8Bytes(corrupt);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,
+            (await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None)).StatusCode);
+        blobs["current-v2.json"] = JsonSerializer.SerializeToUtf8Bytes(new { snapshot = path });
+        blobs[path] = payload;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,
+            (await function.GetFinancialSnapshotAsync(new Request(), CancellationToken.None)).StatusCode);
+    }
+
+    [Fact]
     public async Task ReturnsUnavailableWhenThePointerIsMissingOrInvalid()
     {
         foreach (var blobs in new[]

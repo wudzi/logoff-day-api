@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LogoffDay.Scraper;
 using Xunit;
 
@@ -70,7 +72,7 @@ public sealed class SourceTests
 
         using var json = JsonDocument.Parse(first.Json);
         var data = json.RootElement;
-        var snapshot = data.GetProperty("planningSnapshot");
+        var snapshot = data.GetProperty("snapshot").GetProperty("planningData");
         Assert.True(data.GetProperty("requiresReview").GetBoolean());
         Assert.Equal(250, snapshot.GetProperty("planningDefaults").GetProperty("annualInflationBasisPoints").GetInt32());
         Assert.Equal(350, snapshot.GetProperty("observedCPI").GetProperty("annualRateBasisPoints").GetInt32());
@@ -89,9 +91,40 @@ public sealed class SourceTests
             collected with { BankRate = collected.BankRate with { AnnualRateBasisPoints = 375, PublishedOn = new(2025, 12, 18) } }));
     }
 
+    [Fact]
+    public void BuildsFinancialRulesDirectlyFromOfficialSourceExtracts()
+    {
+        const string path = "snapshots/uk-financial-2026-12-v1.json";
+        var baseline = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "samples", path));
+        var example = Example();
+        var candidate = CandidateBuilder.Build(path, baseline, example);
+        var original = JsonNode.Parse(baseline)!;
+        var actual = JsonNode.Parse(candidate.SnapshotJson)!;
+        Assert.True(JsonNode.DeepEquals(original, actual));
+        Assert.Null(JsonNode.Parse(candidate.Json)!["changedRuleYear"]);
+
+        var row = example.ReviewEvidence.Single(item => item.Key == "national-insurance-2026")
+            .Tables.Single(table => table[0].Contains("Balance of earnings above upper earnings limit"))
+            .Single(row => row[0] == "A");
+        row[2] = "9%";
+        var updated = CandidateBuilder.Build(path, baseline, example);
+        using var review = JsonDocument.Parse(updated.Json);
+        using var snapshot = JsonDocument.Parse(updated.SnapshotJson);
+        Assert.Equal(2026, review.RootElement.GetProperty("changedRuleYear").GetInt32());
+        Assert.Equal(2, snapshot.RootElement.GetProperty("revision").GetInt32());
+        Assert.Equal(900, snapshot.RootElement.GetProperty("financialRules")[0]
+            .GetProperty("monthlyNationalInsurance").GetProperty("mainRateBasisPoints").GetInt32());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(updated.SnapshotJson)),
+            review.RootElement.GetProperty("snapshotSha256").GetString());
+        row[2] = "missing";
+        Assert.Throws<InvalidDataException>(() => CandidateBuilder.Build(path, baseline, example));
+    }
+
     private static CollectedData Example() => new(
         new(360, 2026, 10, new(2026, 11, 18), "D7G7", "https://www.ons.gov.uk/"),
         new(400, new(2026, 11, 5), "https://www.bankofengland.co.uk/"),
         [new(2026, 24130, false, "https://www.gov.uk/"), new(2027, 25070, true, "https://www.gov.uk/")],
-        [], []);
+        JsonSerializer.Deserialize<Evidence[]>(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,
+            "Fixtures", "uk-rules-source-extracts.json")), new JsonSerializerOptions(JsonSerializerDefaults.Web))!,
+        [], 2026);
 }

@@ -12,6 +12,7 @@
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Azure.Storage.Blobs" Version="12.30.2" />
     <PackageReference Include="AngleSharp" Version="1.11.1" />
+    <EmbeddedResource Include="../../samples/snapshots/uk-financial-2026-12-v1.json" LogicalName="FinancialSnapshotSeed.json" />
     <Compile Include="../LogoffDay.Api/SnapshotContract.cs" Link="SnapshotContract.cs" />
   </ItemGroup>
 </Project>

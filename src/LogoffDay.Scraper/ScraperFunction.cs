@@ -33,6 +33,22 @@ public sealed class ScraperStorage(BlobContainerClient approved, BlobContainerCl
 {
     public async Task<(string Path, byte[] Json)> ReadApprovedAsync(CancellationToken cancellationToken)
     {
+        byte[]? signed = null;
+        try
+        {
+            signed = await DownloadAsync(approved.GetBlobClient("current-v2.json"), 1024, cancellationToken);
+        }
+        catch (RequestFailedException error) when (error.ErrorCode == "BlobNotFound")
+        {
+            // Bootstrap from the legacy data only while no v2 snapshot has been published.
+        }
+
+        if (signed is not null)
+        {
+            var (financialPath, _) = SnapshotContract.ReadSignedPointer(signed);
+            return (financialPath, await DownloadAsync(approved.GetBlobClient(financialPath), 128 * 1024, cancellationToken));
+        }
+
         var pointer = await DownloadAsync(approved.GetBlobClient("current.json"), 1024, cancellationToken);
         var path = SnapshotContract.ReadPointer(pointer);
         return (path, await DownloadAsync(approved.GetBlobClient(path), 128 * 1024, cancellationToken));
@@ -40,9 +56,15 @@ public sealed class ScraperStorage(BlobContainerClient approved, BlobContainerCl
 
     public async Task<bool> StageAsync(Candidate candidate, CancellationToken cancellationToken)
     {
+        await StageBlobAsync(candidate.SnapshotBlobName, candidate.SnapshotJson, cancellationToken);
+        return await StageBlobAsync(candidate.BlobName, candidate.Json, cancellationToken);
+    }
+
+    private async Task<bool> StageBlobAsync(string name, byte[] json, CancellationToken cancellationToken)
+    {
         try
         {
-            await candidates.GetBlobClient(candidate.BlobName).UploadAsync(BinaryData.FromBytes(candidate.Json),
+            await candidates.GetBlobClient(name).UploadAsync(BinaryData.FromBytes(json),
                 new BlobUploadOptions
                 {
                     Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
