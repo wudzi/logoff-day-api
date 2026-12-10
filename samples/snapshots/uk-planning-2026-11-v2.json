@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "version": "uk-planning-2026-11-v2",
+  "planningDefaults": {
+    "annualInflationBasisPoints": 250
+  },
+  "observedCPI": {
+    "annualRateBasisPoints": 360,
+    "periodYear": 2026,
+    "periodMonth": 10,
+    "publishedOn": "2026-11-18",
+    "seriesID": "D7G7",
+    "sourceURL": "https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/october2026"
+  },
+  "observedBankRate": {
+    "annualRateBasisPoints": 400,
+    "publishedOn": "2026-11-05",
+    "sourceURL": "https://www.bankofengland.co.uk/monetary-policy-summary-and-minutes/2026/november-2026"
+  },
+  "statePensionReference": {
+    "taxYearStart": 2026,
+    "fullNewWeeklyPence": 24130,
+    "sourceURL": "https://www.gov.uk/government/publications/benefit-and-pension-rates-2026-to-2027/proposed-benefit-and-pension-rates-2026-to-2027"
+  }
+}

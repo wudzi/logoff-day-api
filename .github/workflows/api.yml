@@ -1,0 +1,63 @@
+name: Test and deploy API
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/LogoffDay.Api.Tests --configuration Release
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_FUNCTIONAPP_NAME: logoffday-api
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - name: Check deployment configuration
+        id: settings
+        run: |
+          if [[ -n "$AZURE_CLIENT_ID" && -n "$AZURE_TENANT_ID" && -n "$AZURE_SUBSCRIPTION_ID" ]]; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Azure deployment skipped. Configure the three Azure identity variables described in the README.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.settings.outputs.ready == 'true'
+      - uses: actions/setup-dotnet@v5
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish Functions package
+        if: steps.settings.outputs.ready == 'true'
+        run: dotnet publish src/LogoffDay.Api --configuration Release --output artifacts/api
+      - uses: azure/login@v3
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - uses: Azure/functions-action@v1
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          app-name: ${{ env.AZURE_FUNCTIONAPP_NAME }}
+          package: artifacts/api

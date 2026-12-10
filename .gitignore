@@ -1,0 +1,8 @@
+bin/
+obj/
+TestResults/
+artifacts/
+local.settings.json
+.env
+*.user
+.DS_Store
