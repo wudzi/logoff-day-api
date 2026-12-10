@@ -142,14 +142,14 @@ public class SnapshotContractTests
         public override IInvocationFeatures Features => throw new NotSupportedException();
     }
 
-    private sealed class Request() : HttpRequestData(new Context())
+    internal sealed class Request(Stream? body = null, string method = "GET", string path = "/v1/planning-data") : HttpRequestData(new Context())
     {
-        public override Stream Body => Stream.Null;
+        public override Stream Body => body ?? Stream.Null;
         public override HttpHeadersCollection Headers { get; } = new();
         public override IReadOnlyCollection<IHttpCookie> Cookies => [];
-        public override Uri Url => new("https://example.com/v1/planning-data");
+        public override Uri Url => new("https://example.com" + path);
         public override IEnumerable<System.Security.Claims.ClaimsIdentity> Identities => [];
-        public override string Method => "GET";
+        public override string Method => method;
         public override HttpResponseData CreateResponse() => new Result(FunctionContext);
     }
 

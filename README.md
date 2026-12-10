@@ -1,5 +1,11 @@
 # Logoff Day API
 
+## Website support
+
+`POST /v1/support` accepts the public website's email address and plain-text question. Add `https://logoffday.app` to the Function App's allowed CORS origins. Configure `SUPPORT_EMAIL_CONNECTION_STRING` and `SUPPORT_EMAIL_SENDER` in the Function App for the linked Azure Communication Services sender. Keep the connection string in Azure settings and out of source control. Replies use the supplied email address, while all submissions go to `support@logoffday.app`.
+
+The recipient needs working inbound mail routing, which is configured separately from the Azure sender. When that routing is enabled, send a synthetic question from the public form and confirm it arrives in the inbox. The API does not store submissions. Keep email bodies and reply addresses out of diagnostics.
+
 The .NET 10 Azure Function serves the approved UK financial snapshot at `GET /v1/planning-data`. The scraper, API and iOS app share the [combined snapshot shape](samples/snapshots/uk-financial-2026-12-v1.json). The same payload contains planning observations and assumptions alongside verified tax-year rules. The API serves the original bytes and a detached P-256 SHA-256 signature in `X-LogoffDay-Signature`. The app pins the publishing public key. The service accepts no personal plan data.
 
 ## Prepare the data
